@@ -73,7 +73,7 @@ public enum ZapManifestImport {
                 guard let file = entry.file,
                       let source = IconEntryKey.resolvedURL(forFile: file, in: legacyDirectory,
                                                             extensions: IconStore.imageExtensions),
-                      let image = try? Data(contentsOf: source), !image.isEmpty
+                      let image = try? Data(contentsOf: source), canDisplay(image)
                 else { outcome.skipped += 1; continue }
 
                 guard copyImage(image, for: key, into: store, fileManager: fileManager) else {
@@ -81,9 +81,7 @@ public enum ZapManifestImport {
                 }
             }
 
-            // Written straight rather than through `setIcon`: the PNG is already
-            // Zap's own validated output, so re-decoding and re-encoding it would
-            // cost a generation of quality to prove something already known.
+            // Preserve the original artwork byte for byte after validation.
             let migrated = IconEntry(key: key.serialized,
                                      image: origin.needsImage ? "\(key.fileStem).png" : nil,
                                      source: origin.rawValue,
@@ -119,6 +117,20 @@ public enum ZapManifestImport {
             return .app(at: URL(fileURLWithPath: legacyKey))
         }
         return .app(bundleIdentifier: legacyKey)
+    }
+
+    /// A migrated entry blocks subsequent imports even when the resolver
+    /// cannot display it. Check the very bytes we are about to copy.
+    private static func canDisplay(_ data: Data) -> Bool {
+        #if canImport(CoreGraphics)
+        if case .success = IconImageValidator.decode(data: data) { return true }
+        #else
+        if let image = LinuxCodec().decode(data),
+           case .success = IconImageValidator.check(pixelWidth: image.width, pixelHeight: image.height) {
+            return true
+        }
+        #endif
+        return false
     }
 
     private static func copyImage(_ image: Data, for key: IconEntryKey, into store: IconStore,

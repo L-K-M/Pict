@@ -22,7 +22,14 @@ final class IconEditorModel: ObservableObject {
     /// Keys with an import in flight, and what the row should say about it. Reading
     /// an SVG stands up a web view, so even a local file is no longer reliably
     /// instant — both paths get a caption.
-    @Published var inFlight: [String: String] = [:]
+    struct PendingImport {
+        let id = UUID()
+        let label: String
+    }
+
+    @Published private(set) var inFlight: [String: PendingImport] = [:]
+    private var matchingRun: UUID?
+    private var changedDuringMatch: Set<String> = []
     @Published var search = ""
     @Published var problem: IconProblem?
     @Published var dropTarget: String?
@@ -122,7 +129,7 @@ final class IconEditorModel: ObservableObject {
     /// What the row's caption says, including transient states the status fetch
     /// doesn't know about.
     func status(for row: IconTargetRow) -> String {
-        if let label = inFlight[row.id] { return label }
+        if let pending = inFlight[row.id] { return pending.label }
         return statuses[row.id]?.label ?? "Checking…"
     }
 
@@ -162,12 +169,11 @@ final class IconEditorModel: ObservableObject {
             problem = .unfetchableLink(row: row)
             return false
         }
-        guard claim(row, saying: "Downloading…") else { return false }
+        guard let ticket = claim(row, saying: "Downloading…") else { return false }
 
-        let key = row.id
         Task {
             let fetched = await fetchedImage(from: url, for: row)
-            inFlight[key] = nil
+            guard finish(ticket, for: row) else { return }
             switch fetched {
             case .failure(let failure):
                 problem = failure
@@ -233,6 +239,7 @@ final class IconEditorModel: ObservableObject {
     /// and the image stored is the one that was shown. Re-fetching here would risk
     /// storing something other than what the user approved.
     func commit(_ candidate: IconCandidate, for row: IconTargetRow) {
+        supersedeImport(for: row)
         // The *page* is the credit, not the image file: a bare CDN address says
         // nothing about where a picture came from or who made it, and the page is
         // what someone could go back and check.
@@ -264,12 +271,11 @@ final class IconEditorModel: ObservableObject {
     /// SVG goes through a web view, so the outcome lands later, in the row or an alert.
     @discardableResult
     func importFile(_ url: URL, for row: IconTargetRow) -> Bool {
-        guard claim(row, saying: "Adding…") else { return false }
+        guard let ticket = claim(row, saying: "Adding…") else { return false }
 
-        let key = row.id
         Task {
             let imported = await IconImport.image(contentsOf: url)
-            inFlight[key] = nil
+            guard finish(ticket, for: row) else { return }
             switch imported {
             case .failure(let rejection):
                 problem = .rejected(rejection, row: row)
@@ -284,6 +290,7 @@ final class IconEditorModel: ObservableObject {
     /// is the condition for a provider being allowed to exist at all, so it is
     /// persisted rather than looked up at display time.
     func adopt(_ result: IconSearchResult, image: CGImage, for row: IconTargetRow) {
+        supersedeImport(for: row)
         apply(store.setIcon(image, for: row.target, origin: .search,
                             provider: result.providerID,
                             credit: result.credit,
@@ -297,13 +304,26 @@ final class IconEditorModel: ObservableObject {
     /// One import per target at a time. Two in flight would race: the first to
     /// finish clears the caption for both, and the last to *land* wins the icon,
     /// which need not be the one the user asked for last.
-    private func claim(_ row: IconTargetRow, saying label: String) -> Bool {
+    private func claim(_ row: IconTargetRow, saying label: String) -> UUID? {
         guard inFlight[row.id] == nil else {
             problem = .alreadyInFlight(row: row)
-            return false
+            return nil
         }
-        inFlight[row.id] = label
+        let pending = PendingImport(label: label)
+        inFlight[row.id] = pending
+        return pending.id
+    }
+
+    /// A late result must neither write the old icon nor dismiss a newer import.
+    private func finish(_ ticket: UUID, for row: IconTargetRow) -> Bool {
+        guard inFlight[row.id]?.id == ticket else { return false }
+        inFlight[row.id] = nil
         return true
+    }
+
+    private func supersedeImport(for row: IconTargetRow) {
+        inFlight[row.id] = nil
+        if matchingRun != nil { changedDuringMatch.insert(row.id) }
     }
 
     /// Shared outcome handling for every ingestion path.
@@ -323,16 +343,24 @@ final class IconEditorModel: ObservableObject {
     // MARK: The other verbs
 
     func useOriginalArtwork(for row: IconTargetRow) {
+        supersedeImport(for: row)
         store.clear(for: row.target)
         refresh(row)
     }
 
     func useSystemIcon(for row: IconTargetRow) {
+        supersedeImport(for: row)
         _ = store.pinToSystemIcon(for: row.target)
         refresh(row)
     }
 
     func resetAll() {
+        inFlight.removeAll()
+        matchingRun = nil
+        changedDuringMatch.removeAll()
+        applyingSet = nil
+        applyProgress = (0, 0)
+        applySummary = nil
         store.removeAll()
         resolver.invalidate()
         reloadStatuses()
@@ -366,11 +394,15 @@ final class IconEditorModel: ObservableObject {
     /// mean something. Repeat runs are much faster — `IconImport` consults the
     /// render cache.
     func applyMatching(from set: IconSet) {
+        guard matchingRun == nil else { return }
         guard let provider = iconSets.provider(for: set) else {
             problem = .setUnavailable(set)
             return
         }
 
+        let run = UUID()
+        matchingRun = run
+        changedDuringMatch.removeAll()
         let candidates = rows
         applySummary = nil
         applyingSet = set
@@ -378,12 +410,13 @@ final class IconEditorModel: ObservableObject {
 
         Task {
             var outcome = IconSetAutoMatch.Outcome()
+            guard matchingRun == run else { return }
             for (index, row) in candidates.enumerated() {
                 applyProgress = (index, candidates.count)
 
                 // A target the user has already decided about is left alone —
                 // including one pinned to the system icon, which is a decision too.
-                guard store.entry(for: row.target) == nil else {
+                guard !changedDuringMatch.contains(row.id), store.entry(for: row.target) == nil else {
                     outcome.skipped += 1
                     continue
                 }
@@ -400,23 +433,27 @@ final class IconEditorModel: ObservableObject {
                 // can't race this one to the store — and so the row says what is
                 // happening to it. Claimed only once there is something to apply:
                 // matching is free, rendering is not.
-                guard inFlight[row.id] == nil else {
+                guard inFlight[row.id] == nil,
+                      let ticket = claim(row, saying: "Matching…") else {
                     outcome.skipped += 1
                     continue
                 }
-                inFlight[row.id] = "Matching…"
 
                 let rendered = await renderedIcon(for: result, from: provider)
-                inFlight[row.id] = nil
+                guard matchingRun == run else { return }
+                guard finish(ticket, for: row) else {
+                    outcome.skipped += 1
+                    continue
+                }
                 if let rendered {
                     // Credit carried into the entry exactly as a hand-picked icon's
                     // is — a bulk apply is not a reason to lose it.
-                    _ = store.setIcon(rendered, for: row.target, origin: .theme,
-                                      provider: result.providerID,
-                                      credit: result.credit,
-                                      creditURL: result.creditURL?.absoluteString,
-                                      license: result.license)
-                    outcome.applied += 1
+                    let write = store.setIcon(rendered, for: row.target, origin: .theme,
+                                              provider: result.providerID,
+                                              credit: result.credit,
+                                              creditURL: result.creditURL?.absoluteString,
+                                              license: result.license)
+                    outcome.recordWrite(write)
                 } else {
                     outcome.failed += 1
                 }
@@ -436,6 +473,8 @@ final class IconEditorModel: ObservableObject {
     private func finishApplying(_ outcome: IconSetAutoMatch.Outcome, from set: IconSet) {
         applyingSet = nil
         applyProgress = (0, 0)
+        matchingRun = nil
+        changedDuringMatch.removeAll()
         applySummary = IconSetAutoMatch.summary(outcome, setName: set.name)
         resolver.invalidate()
         reloadStatuses()

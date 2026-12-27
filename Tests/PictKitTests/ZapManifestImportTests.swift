@@ -24,8 +24,40 @@ final class ZapManifestImportTests: XCTestCase {
     private func writeLegacy(_ json: String, pngs: [String] = []) throws {
         try Data(json.utf8).write(to: legacy.appendingPathComponent("manifest.json"))
         for png in pngs {
-            try Data([0x89, 0x50, 0x4E, 0x47]).write(to: legacy.appendingPathComponent(png))
+            try writeLegacyPNG(png, side: 128)
         }
+    }
+
+    private func writeLegacyPNG(_ name: String, side: Int) throws {
+        let url = legacy.appendingPathComponent(name)
+        #if canImport(CoreGraphics)
+        IconTestSupport.writePNG(width: side, height: side, to: url)
+        #else
+        try LinuxCodec().encodePNG(IconTestSupport.makePixelImage(width: side, height: side), to: url)
+        #endif
+    }
+
+    func testOnlyImportsImagesTheStoreCanRead() throws {
+        try writeLegacy("""
+            { "version": 1, "entries": {
+              "test.small": { "file": "small.png", "source": "file" },
+              "test.broken": { "file": "broken.png", "source": "file" },
+              "test.good": { "file": "good.png", "source": "file" }
+            } }
+            """, pngs: ["good.png"])
+        try writeLegacyPNG("small.png", side: 32)
+        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: legacy.appendingPathComponent("broken.png"))
+        let original = try Data(contentsOf: legacy.appendingPathComponent("good.png"))
+        let store = makeStore()
+        let outcome = ZapManifestImport.run(into: store, from: legacy)
+        XCTAssertEqual(outcome.imported, 1)
+        XCTAssertEqual(outcome.skipped, 2)
+        XCTAssertNil(store.entry(for: .app(bundleIdentifier: "test.small")))
+        XCTAssertNil(store.entry(for: .app(bundleIdentifier: "test.broken")))
+        let target = IconTarget.application(bundleURL: URL(fileURLWithPath: "/Good.app"),
+                                            bundleIdentifier: "test.good")
+        XCTAssertNotNil(store.image(for: target))
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(store.imageURL(for: target))), original)
     }
 
     private func makeStore() -> IconStore { IconStore(directory: storeDirectory) }
