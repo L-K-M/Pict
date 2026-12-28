@@ -8,6 +8,29 @@ import XCTest
 /// `IconTestSupport.makePixelImage`, so no Core Graphics is involved.
 final class PixelImageRenderTests: XCTestCase {
 
+    func testTrimmingRetainsBothFarEdgesBetweenMaskCells() throws {
+        // At 259 pixels the 256-cell mask starts the crop partway through
+        // a source pixel. The aligned 256-pixel case is the control.
+        for side in [256, 259] {
+            for vertical in [true, false] {
+                var pixels = [UInt8](repeating: 0, count: side * side * 4)
+                for row in 0..<side {
+                    for column in 0..<side where (vertical ? column : row) >= side - 4 {
+                        pixels[(row * side + column) * 4 + 3] = 255
+                    }
+                }
+                let image = try XCTUnwrap(PixelImage(width: side, height: side, samples: pixels))
+                let output = IconNormalizer.normalize(image, targetExtent: side, bleed: 0,
+                                                      trim: true, shadow: false)
+                // The long axis fills the target so no resampling is needed.
+                let ink = stride(from: 3, to: output.samples.count, by: 4).filter {
+                    output.samples[$0] == 255
+                }
+                XCTAssertEqual(ink.count, side * 4, "side=\(side), vertical=\(vertical)")
+            }
+        }
+    }
+
     // MARK: Downsampling
 
     func testDownsampleShrinksToTheRequestedEdge() {

@@ -144,10 +144,13 @@ public enum IconNormalizer {
         let source: PixelImage
         let inkFraction: Double
         if trim {
-            source = image.cropped(x: Int(Double(bounds.minColumn) * cellWidth),
-                                   y: Int(Double(bounds.minRow) * cellHeight),
-                                   width: Int((Double(bounds.columnCount) * cellWidth).rounded()),
-                                   height: Int((Double(bounds.rowCount) * cellHeight).rounded()))
+            // Match the outward rounding of the Core Graphics crop. Rounding
+            // the size separately can discard a column or row at the far edge.
+            let left = Int(Double(bounds.minColumn) * cellWidth)
+            let top = Int(Double(bounds.minRow) * cellHeight)
+            let right = Int((Double(bounds.maxColumn + 1) * cellWidth).rounded(.up))
+            let bottom = Int((Double(bounds.maxRow + 1) * cellHeight).rounded(.up))
+            source = image.cropped(x: left, y: top, width: right - left, height: bottom - top)
             inkFraction = Double(inked) / Double(bounds.columnCount * bounds.rowCount)
         } else {
             source = image
