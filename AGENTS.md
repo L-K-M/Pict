@@ -112,6 +112,14 @@ Accessibility event tap and can never be sandboxed. Pict can be.
   `IconStore.setIcon` takes an image, never a URL, on purpose.
 - **Don't** commit signing credentials or provisioning profiles.
 
+## Mac checks on GitHub
+
+GitHub has few Mac machines, so its Mac jobs run only for releases and when
+started by hand: `gh workflow run ci.yml --ref <branch>`. On pull requests
+they are skipped. After changing code that only a Mac can build, run the build
+and the tests on a Mac before merging, or start the job by hand and wait for
+it.
+
 <!-- shared-rules:start -->
 
 ## Working practices
