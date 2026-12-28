@@ -2,7 +2,7 @@
 
 Pict is two things in one repository — a SwiftPM package (`PictKit`) and a Swift/Xcode
 macOS app (`App/`) — so its CI is the sibling apps' setup plus a second job. CI builds
-and tests both on every change; the release workflow produces an unsigned,
+and tests both; the release workflow produces an unsigned,
 ad-hoc-codesigned `Pict.app` packaged as a `.zip` and `.dmg`, then publishes a GitHub
 Release.
 
@@ -14,7 +14,7 @@ pushes to `main` they are skipped.
 
 | Workflow | Trigger | Purpose |
 | --- | --- | --- |
-| `.github/workflows/ci.yml` | Pull requests, pushes to `main`, manual dispatch | Build and test the package and the app with a pinned Xcode toolchain. |
+| `.github/workflows/ci.yml` | Manual dispatch; skipped on pull requests and pushes to `main` | Build and test the package and the app with a pinned Xcode toolchain. |
 | `.github/workflows/zai-code-review.yml` | Pull requests (opened / reopened / synchronize / ready for review) | Automated review pass with GLM 5.2. |
 | `.github/workflows/release.yml` | Pushing a `v*` tag (e.g. `v1.2.0`) | Test both suites, build an unsigned `.app`, package `.zip` + `.dmg`, publish a GitHub Release. |
 
