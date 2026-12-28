@@ -52,6 +52,38 @@ final class IconCandidateTests: XCTestCase {
         candidate.notes.map(\.text).joined(separator: " | ")
     }
 
+    @MainActor
+    func testExplicitChoicesSupersedePendingImports() async throws {
+        let dir = IconTestSupport.makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = IconStore(directory: dir.appendingPathComponent("icons"))
+        let model = IconEditorModel(store: store)
+        let row = IconTargetRow(applicationAt: dir.appendingPathComponent("Example.app"))
+        let url = IconTestSupport.writePNG(width: 128, height: 128, to: dir.appendingPathComponent("old.png"))
+
+        // Stay on the main actor until all three decisions have been made.
+        XCTAssertTrue(model.importFile(url, for: row))
+        model.useOriginalArtwork(for: row)
+        XCTAssertNil(model.inFlight[row.id])
+        XCTAssertTrue(model.importFile(url, for: row))
+        model.resetAll()
+        XCTAssertTrue(model.inFlight.isEmpty)
+        XCTAssertTrue(model.importFile(url, for: row))
+        model.useSystemIcon(for: row)
+        XCTAssertNil(model.inFlight[row.id])
+
+        // A separate successful import exercises the same queue and store.
+        let other = IconTargetRow(applicationAt: dir.appendingPathComponent("Other.app"))
+        XCTAssertTrue(model.importFile(url, for: other))
+        let deadline = ContinuousClock.now + .seconds(5)
+        while model.inFlight[other.id] != nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNotNil(store.image(for: other.target))
+        XCTAssertTrue(store.isPinnedToSystemIcon(row.target))
+        XCTAssertNil(model.problem)
+    }
+
     // MARK: Transparency
 
     /// The most common disappointment in taking an icon off the web, and the reason

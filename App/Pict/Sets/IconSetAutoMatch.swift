@@ -1,3 +1,4 @@
+import PictKit
 import Foundation
 
 /// Decides which apps an installed icon set can be applied to **without anyone
@@ -57,7 +58,16 @@ enum IconSetAutoMatch {
         /// Matches found whose artwork wouldn't render.
         var failed: Int = 0
 
-        var isEmpty: Bool { applied == 0 && unmatched == 0 && skipped == 0 && failed == 0 }
+        var unsaved: Int = 0
+
+        mutating func recordWrite(_ result: Result<IconEntry, IconStore.WriteFailure>) {
+            switch result {
+            case .success: applied += 1
+            case .failure: unsaved += 1
+            }
+        }
+
+        var isEmpty: Bool { applied == 0 && unmatched == 0 && skipped == 0 && failed == 0 && unsaved == 0 }
     }
 
     /// The sentence shown when a run finishes.
@@ -84,6 +94,11 @@ enum IconSetAutoMatch {
             parts.append(outcome.failed == 1
                 ? "1 icon couldn't be rendered."
                 : "\(outcome.failed) icons couldn't be rendered.")
+        }
+        if outcome.unsaved > 0 {
+            parts.append(outcome.unsaved == 1
+                ? "1 icon couldn't be saved."
+                : "\(outcome.unsaved) icons couldn't be saved.")
         }
         return parts.joined(separator: " ")
     }

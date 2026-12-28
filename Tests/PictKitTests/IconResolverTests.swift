@@ -212,7 +212,12 @@ final class IconResolverTests: XCTestCase {
         let resolver = IconResolver(options: Self.options(scale: 2), store: store)
         let settled = expectation(description: "batch settled")
         let counter = NotificationCounter(expectation: settled)
-        resolver.onIconsResolved = { counter.record() }
+        // A busy worker can pause between any two landings. A quiet
+        // interval does not mean the rest of the batch has resolved.
+        resolver.onIconsResolved = { [weak resolver, targets] in
+            guard let resolver else { return }
+            counter.record(complete: targets.allSatisfy { resolver.icon(for: $0) != nil })
+        }
 
         resolver.warm(targets)
         wait(for: [settled], timeout: 10)
@@ -245,22 +250,12 @@ private final class NotificationCounter {
         return notifications
     }
 
-    /// Fulfils on the first notification that arrives after a settling delay with no
-    /// further work pending — approximated by waiting one more hop and checking that
-    /// the count stopped moving.
-    func record() {
+    func record(complete: Bool) {
         lock.lock()
         notifications += 1
-        let seen = notifications
+        let shouldFulfil = complete && !fulfilled
+        if shouldFulfil { fulfilled = true }
         lock.unlock()
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [self] in
-            lock.lock()
-            let unchanged = notifications == seen
-            let shouldFulfil = unchanged && !fulfilled
-            if shouldFulfil { fulfilled = true }
-            lock.unlock()
-            if shouldFulfil { expectation.fulfill() }
-        }
+        if shouldFulfil { expectation.fulfill() }
     }
 }

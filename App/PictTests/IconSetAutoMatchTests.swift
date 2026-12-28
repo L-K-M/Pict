@@ -7,6 +7,16 @@ import PictKit
 /// looking at the result (`IconSetAutoMatch`).
 final class IconSetAutoMatchTests: XCTestCase {
 
+    func testFailedWritesAreNotReportedAsApplied() {
+        var outcome = IconSetAutoMatch.Outcome()
+        outcome.recordWrite(.failure(.directoryUnavailable))
+        XCTAssertFalse(outcome.isEmpty)
+        XCTAssertEqual(outcome.applied, 0)
+        XCTAssertEqual(outcome.unsaved, 1)
+        XCTAssertEqual(IconSetAutoMatch.summary(outcome, setName: "Test"),
+                       "Applied 0 icons from Test. 1 icon couldn't be saved.")
+    }
+
     /// A theme with the shapes that matter: names that match exactly, names that
     /// only *extend* an app's name, and names that merely share a word.
     private let theme: Set<String> = [
