@@ -63,6 +63,9 @@ public enum ZapManifestImport {
             return .nothingToDo
         }
 
+        // Another app can save an icon after this store opens, before its
+        // watcher starts. Check the current choices before copying any images.
+        store.reload()
         var outcome = Outcome()
         for (legacyKey, entry) in legacy.entries {
             guard let key = Self.key(forLegacyKey: legacyKey) else { outcome.skipped += 1; continue }
