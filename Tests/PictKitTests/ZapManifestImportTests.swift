@@ -120,6 +120,29 @@ final class ZapManifestImportTests: XCTestCase {
         XCTAssertEqual(store.entry(for: key)?.writtenBy, "Pict")
     }
 
+    func testKeepsAnIconWrittenByAnotherStoreBeforeImport() throws {
+        try writeLegacy("""
+            { "version": 1, "entries": {
+                "test.edited": { "source": "system" },
+                "test.other": { "source": "system" }
+            } }
+            """)
+        let importer = makeStore()
+        let target = IconTarget.application(bundleURL: nil, bundleIdentifier: "test.edited")
+        let image = IconTestSupport.makePixelImage(width: 128, height: 128)
+        _ = try makeStore().setIcon(image, for: target, writtenBy: "Pict").get()
+        XCTAssertNil(importer.entry(for: target))
+
+        let outcome = ZapManifestImport.run(into: importer, from: legacy)
+
+        XCTAssertEqual(outcome.imported, 1)
+        XCTAssertEqual(outcome.skipped, 1)
+        XCTAssertEqual(importer.entry(for: target)?.writtenBy, "Pict")
+        XCTAssertNotNil(makeStore().image(for: target))
+        let other = IconEntryKey.app(bundleIdentifier: "test.other")
+        XCTAssertEqual(importer.entry(for: other)?.origin, .system)
+    }
+
     // MARK: Running once
 
     func testArchivesTheOldDirectorySoASecondRunDoesNothing() throws {
