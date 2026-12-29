@@ -23,6 +23,45 @@ final class IconSetAutoMatchTests: XCTestCase {
                        "firefox")
     }
 
+    func testFullNameWinsOverShorterFragments() {
+        XCTAssertEqual(IconSetAutoMatch.confidentMatch(appName: "Alpha Beta",
+                                                       bundleIdentifier: "org.example.alphabeta",
+                                                       in: ["alpha", "beta", "alpha-beta"]),
+                       "alpha-beta")
+    }
+
+    func testFragmentsRemainSuggestionsButCannotBeAppliedInBulk() {
+        let names: Set<String> = ["alpha", "beta", "toolkit"]
+        let suggestions = IconNameGuess.matches(appName: "Alpha Beta",
+                                                bundleIdentifier: "org.example.toolkit",
+                                                in: names)
+        XCTAssertEqual(Set(suggestions.map(\.iconName)), names)
+        XCTAssertEqual(suggestions.first?.iconName, "alpha")
+        XCTAssertEqual(suggestions.first?.confidence, .prefix)
+        XCTAssertNil(IconSetAutoMatch.confidentMatch(appName: "Alpha Beta",
+                                                     bundleIdentifier: "org.example.toolkit",
+                                                     in: names))
+    }
+
+    func testEmptyNormalisedIdentifierCannotMatchAnEmptyKey() {
+        XCTAssertNil(IconSetAutoMatch.confidentMatch(appName: "Alpha Beta",
+                                                     bundleIdentifier: "",
+                                                     in: ["★"]))
+    }
+
+    func testEquivalentIconSpellingsHaveAStableOrder() {
+        XCTAssertEqual(IconNameGuess.matches(appName: "Alpha Beta", bundleIdentifier: nil,
+                                              in: ["alpha_beta", "alpha-beta"]).map(\.iconName),
+                       ["alpha-beta", "alpha_beta"])
+    }
+
+    func testIdentifierTailDoesNotDisplaceFullIdentifier() {
+        XCTAssertEqual(IconSetAutoMatch.confidentMatch(appName: "Alpha Beta",
+                                                       bundleIdentifier: "org.example.toolkit",
+                                                       in: ["toolkit", "org.example.toolkit"]),
+                       "org.example.toolkit")
+    }
+
     /// A hand-written alias is the strongest signal there is — someone decided it.
     func testAppliesAKnownAlias() {
         XCTAssertEqual(IconSetAutoMatch.confidentMatch(appName: "Slack for Teams",

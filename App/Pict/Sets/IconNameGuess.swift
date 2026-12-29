@@ -147,16 +147,21 @@ enum IconNameGuess {
         // theme icon that *is* the identifier is the icon itself rather than a
         // tail of one — full strength, which bulk apply may then act on.
         if let bundleIdentifier, !bundleIdentifier.contains("/") {
-            for iconName in byNormalisedName[normalised(bundleIdentifier)] ?? [] {
-                offer(iconName, .exact)
+            let identifier = normalised(bundleIdentifier)
+            if !identifier.isEmpty {
+                for iconName in byNormalisedName[identifier] ?? [] { offer(iconName, .exact) }
             }
         }
 
         for alias in aliases(appName: appName, bundleIdentifier: bundleIdentifier) {
             for iconName in byNormalisedName[alias] ?? [] { offer(iconName, .known) }
         }
+        // Shortened names and identifier tails are useful suggestions, but an
+        // exact match can be applied to every app without a confirmation.
+        let fullName = normalised(appName)
         for spelling in spellings {
-            for iconName in byNormalisedName[spelling] ?? [] { offer(iconName, .exact) }
+            let confidence: Confidence = spelling == fullName ? .exact : .related
+            for iconName in byNormalisedName[spelling] ?? [] { offer(iconName, confidence) }
             let squashed = spelling.replacingOccurrences(of: "-", with: "")
             for iconName in byTail[squashed] ?? [] { offer(iconName, .related) }
         }
@@ -180,9 +185,9 @@ enum IconNameGuess {
         return best
             .map { Match(iconName: $0.key, confidence: $0.value) }
             .sorted {
-                $0.confidence != $1.confidence
-                    ? $0.confidence > $1.confidence
-                    : $0.iconName.count < $1.iconName.count
+                if $0.confidence != $1.confidence { return $0.confidence > $1.confidence }
+                if $0.iconName.count != $1.iconName.count { return $0.iconName.count < $1.iconName.count }
+                return $0.iconName < $1.iconName
             }
             .prefix(limit)
             .map { $0 }
