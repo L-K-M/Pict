@@ -69,6 +69,22 @@ final class WebImageSourceTests: XCTestCase {
                       "a typed search lost the filter: \(searched)")
     }
 
+    /// Characters that mean something in a query of their own.
+    func testNamesWithAmpersandsAndPlusesAreSearchedWhole() throws {
+        let sources = WebImageSource.all.filter(\.canSearchByURL)
+        XCTAssertFalse(sources.isEmpty)
+        for source in sources {
+            for name in ["AT&T", "C++", "a=b", "R&D #1?"] {
+                let url = try XCTUnwrap(WebImageSource.searchURL(for: name, on: source))
+                // What a site reads: parameters split at "&", a plus is a space.
+                let values = (url.query(percentEncoded: true) ?? "").split(separator: "&").map { parameter in
+                    parameter.drop { $0 != "=" }.dropFirst().replacingOccurrences(of: "+", with: " ").removingPercentEncoding
+                }
+                XCTAssertTrue(values.contains(name), "\(source.id): \(url)")
+            }
+        }
+    }
+
     func testQueriesAreEscaped() throws {
         let url = try XCTUnwrap(WebImageSource.searchURL(for: "top drawer", on: google))
         XCTAssertFalse(url.absoluteString.contains(" "), url.absoluteString)
