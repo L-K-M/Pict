@@ -153,8 +153,14 @@ enum IconNameGuess {
             }
         }
 
-        for alias in aliases(appName: appName, bundleIdentifier: bundleIdentifier) {
-            for iconName in byNormalisedName[alias] ?? [] { offer(iconName, .known) }
+        // The place in the list decides among the aliases. The shortest one can be
+        // somebody else's icon: `github` is not GitHub Desktop.
+        var aliasPlace: [String: Int] = [:]
+        for (place, alias) in aliases(appName: appName, bundleIdentifier: bundleIdentifier).enumerated() {
+            for iconName in byNormalisedName[alias] ?? [] {
+                offer(iconName, .known)
+                aliasPlace[iconName] = place
+            }
         }
         // Shortened names and identifier tails are useful suggestions, but an
         // exact match can be applied to every app without a confirmation.
@@ -186,6 +192,9 @@ enum IconNameGuess {
             .map { Match(iconName: $0.key, confidence: $0.value) }
             .sorted {
                 if $0.confidence != $1.confidence { return $0.confidence > $1.confidence }
+                if let place = aliasPlace[$0.iconName], let other = aliasPlace[$1.iconName], place != other {
+                    return place < other
+                }
                 if $0.iconName.count != $1.iconName.count { return $0.iconName.count < $1.iconName.count }
                 return $0.iconName < $1.iconName
             }
@@ -195,8 +204,8 @@ enum IconNameGuess {
 
     // MARK: Aliases
 
-    /// The ones no rule reaches, keyed by whichever of the two identifies the app
-    /// unambiguously.
+    /// The ones no rule reaches, best first, keyed by whichever of the two identifies
+    /// the app unambiguously.
     ///
     /// Deliberately short. Every entry is a case where the Mac name and the Linux
     /// name genuinely differ rather than one being a normalisation of the other,

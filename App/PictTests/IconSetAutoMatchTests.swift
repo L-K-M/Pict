@@ -62,6 +62,14 @@ final class IconSetAutoMatchTests: XCTestCase {
                        "org.example.toolkit")
     }
 
+    /// A set with an icon for GitHub and one for GitHub Desktop.
+    func testAppliesTheFirstKnownAlias() {
+        XCTAssertEqual(IconSetAutoMatch.confidentMatch(appName: "GitHub Desktop",
+                                                       bundleIdentifier: "com.github.GitHubClient",
+                                                       in: ["github", "github-desktop"]),
+                       "github-desktop")
+    }
+
     /// A hand-written alias is the strongest signal there is — someone decided it.
     func testAppliesAKnownAlias() {
         XCTAssertEqual(IconSetAutoMatch.confidentMatch(appName: "Slack for Teams",
