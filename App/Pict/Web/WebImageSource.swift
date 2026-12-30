@@ -100,8 +100,10 @@ struct WebImageSource: Identifiable, Hashable {
     /// wrong one silently lands on a homepage — so this is a per-source detail
     /// rather than one URL template with the host swapped.
     static func searchURL(for query: String, on source: WebImageSource) -> URL? {
-        guard let escaped = query.addingPercentEncoding(
-            withAllowedCharacters: .urlQueryAllowed) else { return nil }
+        // `.urlQueryAllowed` keeps the characters that separate parameters, and a plus
+        // that sites read as a space: "AT&T" would search for "AT", "C++" for "C".
+        let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+="))
+        guard let escaped = query.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
 
         guard source.canSearchByURL else { return nil }
 
