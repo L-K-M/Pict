@@ -254,6 +254,54 @@ final class PictCLIIntegrationTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: override, encoding: .utf8), handContent,
                        "an unmarked file at our id is never reaped")
     }
+
+    func testSyncOverridesWatchAppliesAnIconSetWhileItRuns() throws {
+        let png = try fixturePNG()
+        let testRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("pict-sync-watch-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: testRoot) }
+
+        let systemApps = testRoot.appendingPathComponent("usr/share/applications", isDirectory: true)
+        try FileManager.default.createDirectory(at: systemApps, withIntermediateDirectories: true)
+        let systemDesktop = systemApps.appendingPathComponent("firefox.desktop")
+        try "[Desktop Entry]\nName=Firefox\nExec=firefox %u\nIcon=firefox\n"
+            .write(to: systemDesktop, atomically: true, encoding: .utf8)
+        let appsDir = testRoot.appendingPathComponent("applications", isDirectory: true)
+        let override = appsDir.appendingPathComponent("firefox.desktop")
+        // Another icon, so that the store is there to be watched.
+        XCTAssertEqual(try runPict("set", "--store", storeDirectory.path, "app:/Applications/Test.app",
+                                   png.path).status, 0)
+
+        let watcher = Process()
+        watcher.executableURL = productsDirectory.appendingPathComponent("pict")
+        watcher.arguments = ["sync-overrides", "--watch", "--store", storeDirectory.path,
+                             "--applications", appsDir.path]
+        let log = Pipe()
+        watcher.standardOutput = FileHandle.nullDevice
+        watcher.standardError = log
+        try watcher.run()
+        defer { watcher.terminate() }
+
+        // It syncs once more as soon as it watches the store. Ending it ends the wait for that.
+        let timeout = DispatchWorkItem { watcher.terminate() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 30, execute: timeout)
+        var output = ""
+        while !output.contains("re-synced") {
+            let data = log.fileHandleForReading.availableData
+            guard !data.isEmpty else { return XCTFail("the watch never started: \(output)") }
+            output += String(decoding: data, as: UTF8.self)
+        }
+        timeout.cancel()
+
+        let set = try runPict("set", "--store", storeDirectory.path, "app:\(systemDesktop.path)", png.path)
+        XCTAssertEqual(set.status, 0, set.stderr)
+        let deadline = Date().addingTimeInterval(10)
+        while !FileManager.default.fileExists(atPath: override.path), Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        let content = try String(contentsOf: override, encoding: .utf8)
+        XCTAssertTrue(content.contains("Icon=\(storeDirectory.path)"), content)
+    }
     #endif
 
     // MARK: The shared location honors XDG_DATA_HOME on Linux

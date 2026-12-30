@@ -46,7 +46,7 @@ public final class IconStore {
         self.directory = directory
         self.fileManager = fileManager
         self.index = Self.load(from: directory.appendingPathComponent("entries", isDirectory: true),
-                               fileManager: fileManager)
+                               fileManager: fileManager) ?? [:]
     }
 
     /// Where the per-entry files live.
@@ -121,9 +121,10 @@ public final class IconStore {
     #endif
 
     /// Re-reads the directory, discarding any in-memory state. Called by
-    /// `IconStoreWatcher` when another process writes.
+    /// `IconStoreWatcher` when another process writes. Keeps what it knows if the
+    /// directory can't be read right now, for example on a network volume.
     public func reload() {
-        let loaded = Self.load(from: entriesDirectory, fileManager: fileManager)
+        guard let loaded = Self.load(from: entriesDirectory, fileManager: fileManager) else { return }
         lock.lock()
         index = loaded
         lock.unlock()
@@ -390,11 +391,17 @@ public final class IconStore {
     /// Lists the entries directory and builds the index.
     ///
     /// Every failure mode here is "skip this entry", never "fail the load". One
-    /// unreadable file must not cost the user every other icon they set.
+    /// unreadable file must not cost the user every other icon they set. Only a
+    /// directory that is there but can't be listed gives `nil`.
     private static func load(from entriesDirectory: URL, fileManager: FileManager)
-        -> [IconEntryKey: IconEntry] {
-        guard let names = try? fileManager.contentsOfDirectory(atPath: entriesDirectory.path) else {
+        -> [IconEntryKey: IconEntry]? {
+        let names: [String]
+        do {
+            names = try fileManager.contentsOfDirectory(atPath: entriesDirectory.path)
+        } catch CocoaError.fileReadNoSuchFile {
             return [:]
+        } catch {
+            return nil
         }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601

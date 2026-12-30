@@ -54,6 +54,7 @@ struct SyncOverridesCommand: ParsableCommand {
     private func runWatch(store: IconStore, sync: DesktopOverrideSync,
                           overridesDirectory: URL) -> Never {
         func resync() {
+            store.reload()   // It only knows what was on disk when it was opened.
             let s = sync.sync()
             FileHandle.standardError.write(Data(
                 "re-synced: \(s.written) written, \(s.removed) removed\n".utf8))
