@@ -84,6 +84,23 @@ final class IconStoreTests: XCTestCase {
         XCTAssertEqual(mine.entry(for: Self.safari)?.writtenBy, "Pict")
     }
 
+    /// `pict sync-overrides --watch` removes the overrides of icons that are gone, so
+    /// one failed look at the directory must not make them all look gone.
+    func testReloadKeepsTheIconsWhenTheDirectoryCannotBeListed() throws {
+        let store = makeStore()
+        _ = store.setIcon(makeImage(), for: Self.safari)
+
+        // A file in its place can't be listed either, even by root.
+        try FileManager.default.removeItem(at: store.entriesDirectory)
+        try Data().write(to: store.entriesDirectory)
+        store.reload()
+        XCTAssertNotNil(store.entry(for: Self.safari))
+
+        try FileManager.default.removeItem(at: store.entriesDirectory)
+        store.reload()
+        XCTAssertNil(store.entry(for: Self.safari), "a deleted store is empty")
+    }
+
     /// Two stores writing two *different* targets is the case that used to lose
     /// entries when everything shared one `manifest.json`.
     func testConcurrentWritesToDifferentTargetsBothSurvive() {

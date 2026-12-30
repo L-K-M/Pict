@@ -2,5 +2,7 @@
 
 ## Unreleased
 
-- No changes recorded yet. Earlier history lives in the commit log and any
-  GitHub releases; future changes will be noted here.
+- On Linux, `pict sync-overrides --watch` applies icons that are set while it
+  runs. Until now it needed a restart for each new one.
+
+Earlier history lives in the commit log and any GitHub releases.
