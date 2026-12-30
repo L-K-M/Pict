@@ -101,6 +101,17 @@ final class IconNameGuessTests: XCTestCase {
         XCTAssertEqual(confidences, confidences.sorted(by: >))
     }
 
+    func testTheFirstAliasWins() {
+        for (name, identifier, icons) in [
+            ("GitHub Desktop", "com.github.GitHubClient", ["github-desktop", "github"]),
+            ("Google Chrome", "com.google.Chrome", ["google-chrome", "chrome"]),
+            ("IntelliJ IDEA CE", "com.jetbrains.intellij.ce", ["intellij-idea-ce", "idea"]),
+        ] {
+            let matches = IconNameGuess.matches(appName: name, bundleIdentifier: identifier, in: Set(icons))
+            XCTAssertEqual(matches.map(\.iconName), icons, name)
+        }
+    }
+
     func testMatchesNeverRepeatAnIconName() {
         let matches = IconNameGuess.matches(appName: "Google Chrome",
                                             bundleIdentifier: "com.google.Chrome", in: theme)
